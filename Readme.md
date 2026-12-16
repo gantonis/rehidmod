@@ -4,7 +4,7 @@ HID module rewrite with the aim of easier button remapping and more.
 
 ## How To Use
 
-You need to have the latest luma for this to work correctly.
+You need to have the latest luma for this to work correctly...
 
 * Download `rehidhelper.cia` from the latest release
 * Launch the app from home menu
