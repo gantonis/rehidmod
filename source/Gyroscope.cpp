@@ -5,49 +5,31 @@ extern "C" {
 #include "i2c.h"
 }
 
+/*
+ * Fake-gyro build for consoles with a dead gyroscope chip.
+ *
+ * The stock design waits for the gyro chip's "data ready" interrupt before it
+ * writes a sample and signals the gyro events that games wait on. A dead chip
+ * never raises that interrupt, so anything that waits for gyro data hangs.
+ *
+ * Here the gyro chip is never touched over I2C. A periodic 100 Hz timer
+ * replaces the interrupt, and every sample is the console's own calibrated
+ * zero point, so games see a gyro that works and is perfectly still.
+ */
+
+#define FAKE_GYRO_PERIOD_NS 10000000LL // 10 ms = 100 Hz, same rate as the real chip
+
 void Gyroscope::DisableSampling() {
     m_internalstruct.sampling = 0;
-    uint8_t variant = m_internalstruct.variant;
-
-    if (variant == 2) {
-        I2C_WriteRegister8(m_internalstruct.devid, 34, 0);
-        I2C_EnableRegisterBits8(m_internalstruct.devid, 57, 32);
-        I2C_DisableRegisterBits8(m_internalstruct.devid, 32, 8);
-    } else {
-        I2C_WriteRegister8(m_internalstruct.devid, m_gyroregs[variant].interruptconfig, 0); // Disable Interrupts
-        I2C_EnableRegisterBits8(m_internalstruct.devid, m_gyroregs[variant].powermgm, variant | 64); // Enable Sleep
-    }
-
     m_internalstruct.sleeping = 1;
     m_enabled = false;
 }
 
 void Gyroscope::SetSamplingRate(uint8_t samplingrate) {
-    uint8_t variant = m_internalstruct.variant;
-
-    if (variant == 2)
-        return (void)I2C_WriteRegister8(m_internalstruct.devid, 36, 0);
-
-    I2C_WriteRegister8(m_internalstruct.devid, m_gyroregs[variant].dlpf, samplingrate);
-
-    if (variant == 1)
-        I2C_WriteRegister8(m_internalstruct.devid, m_gyroregs[variant].fssel, 24);
+    (void)samplingrate;
 }
 
 void Gyroscope::InternalSetup() {
-    uint8_t variant = m_internalstruct.variant;
-    SetSamplingRate(0x1A); // This sets the sampiling rate to 98Hz/92Hz
-
-    if (variant == 2) {
-        I2C_WriteRegister8(m_internalstruct.devid, 35, 240);
-        I2C_DisableRegisterBits8(m_internalstruct.devid, 32, 240);
-        I2C_WriteRegister8(m_internalstruct.devid, 34, 8);
-        I2C_EnableRegisterBits8(m_internalstruct.devid, 57, 32);
-    } else {
-        I2C_WriteRegister8(m_internalstruct.devid, m_gyroregs[variant].sampleratedivider, 9); // Set to 100Hz
-        I2C_WriteRegister8(m_internalstruct.devid, m_gyroregs[variant].interruptconfig, 1); // Enable Data Ready Interrupt
-    }
-
     m_internalstruct.sleeping = 0;
 }
 
@@ -60,68 +42,25 @@ void Gyroscope::SetupForSampling() {
 }
 
 void Gyroscope::EnableSampling() {
-    if (m_internalstruct.variant == 2)
-        I2C_EnableRegisterBits8(m_internalstruct.devid, 32, 8);
-    else
-        I2C_DisableRegisterBits8(m_internalstruct.devid, m_gyroregs[m_internalstruct.variant].powermgm, 64); // Disable Sleep
-
     m_enabled = true;
 }
 
 Result Gyroscope::InternalInit() {
-    Result ret = 0;
-    ret = GPIOHID_SetRegPart1(0, 0x100);
-
-    if (R_SUCCEEDED(ret)) {
-        GPIOHID_SetRegPart2(1, 0x100);
-        GPIOHID_SetInterruptMask(0x100, 0x100);
-        m_internalstruct.variant = 0;
-        m_internalstruct.devid = 10;
-
-        // Reset
-        if (R_FAILED(I2C_DisableRegisterBits8(10, m_gyroregs[0].powermgm, 64))) {
-            m_internalstruct.variant = 1;
-            m_internalstruct.devid = 11;
-
-            if (R_FAILED(I2C_DisableRegisterBits8(11, m_gyroregs[1].powermgm, 64))) {
-                m_internalstruct.variant = 2;
-                m_internalstruct.devid = 9;
-
-                if (R_FAILED(I2C_EnableRegisterBits8(9, 32, 8)))
-                    *(u32*)ret = 0x987;
-
-            }
-        }
-
-        if (m_internalstruct.variant == 2)
-            I2C_EnableRegisterBits8(m_internalstruct.devid, 57, 4);
-        else
-            I2C_EnableRegisterBits8(m_internalstruct.devid, m_gyroregs[m_internalstruct.variant].powermgm, 128); // Reset Mask
-
-        svcSleepThread(4 * 1000 * 1000);
-        m_internalstruct.sleeping = 0;
-        m_internalstruct.sampling = 1;
-        // By default we disable/sleep so as to ensure that gyroscope does not run at all times and battery is saved
-        DisableSampling();
-    }
-
-    return ret;
+    m_internalstruct.variant = 0;
+    m_internalstruct.devid = 0;
+    m_internalstruct.sleeping = 0;
+    m_internalstruct.sampling = 1;
+    DisableSampling();
+    return 0;
 }
 
 void Gyroscope::ReadGyroData(GyroscopeEntry *entry) {
-    uint8_t data[6];
-
-    if (m_internalstruct.variant == 2) {
-        I2C_ReadRegisterBuffer8(m_internalstruct.devid, 0xA8, (u8*)&data[0], 6);
-        entry->x = (data[2] << 8) | data[3];
-        entry->y = -((data[0] << 8) | data[1]);
-        entry->z = (data[4] << 8) | data[5];
-    } else {
-        I2C_ReadRegisterBuffer8(m_internalstruct.devid, m_gyroregs[m_internalstruct.variant].gyroxout, (u8*)&data[0], 6);
-        entry->x = (data[0] << 8) | data[1];
-        entry->y = (data[2] << 8) | data[3];
-        entry->z = (data[4] << 8) | data[5];
-    }
+    // Raw values that convert to exactly zero motion with this console's calibration.
+    // Sampling() turns raw (x, y, z) into (x, -z, y), and GetCalibParam() reports
+    // zero points as (zeroX, -zeroZ, zeroY), so raw must be (zeroX, zeroY, zeroZ).
+    entry->x = m_calibparam.zeroX;
+    entry->y = m_calibparam.zeroY;
+    entry->z = m_calibparam.zeroZ;
 }
 
 void Gyroscope::GetCalibParam(GyroscopeCalibrateParam *param) {
@@ -145,10 +84,13 @@ void Gyroscope::Initialize() {
             *(u32*)0x127 = ret;
 
         InternalInit();
-        svcCreateEvent(&m_intrevent, RESET_ONESHOT);
 
-        if (R_FAILED(GPIOHID_BindInterrupt(&m_intrevent)))
+        // Periodic timer in place of the gyro chip's interrupt; the sampling thread waits on it.
+        if (R_FAILED(svcCreateTimer(&m_intrevent, RESET_ONESHOT)))
             *(u32*)0x7 = 0x1233;
+
+        if (R_FAILED(svcSetTimer(m_intrevent, FAKE_GYRO_PERIOD_NS, FAKE_GYRO_PERIOD_NS)))
+            *(u32*)0x7 = 0x1235;
 
         for (int i = 0; i < 6; i++)
             if (R_FAILED(svcCreateEvent(&m_event[i], RESET_ONESHOT)))
@@ -175,8 +117,4 @@ void Gyroscope::Sampling() {
 
     for (int i = 0; i < 6; i++)
         svcSignalEvent(m_event[i]);
-
-    //svcClearEvent(m_qtmevent);
-    //if(R_FAILED(svcSignalEvent(m_event))) *(u32*)0xF = 0x98765;
-    //if(R_FAILED(svcSignalEvent(m_qtmevent))) *(u32*)0xF = 0x98764;
 }
