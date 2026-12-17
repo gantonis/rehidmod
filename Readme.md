@@ -10,7 +10,7 @@
 3DS consoles whose **gyroscope chip is dead**. Typical signs:
 
 - Holding **Y+B** on the HOME Menu opens Motion Sensor Calibration, and tapping **Calibrate** freezes the console.
-- Gyro games hang on a black screen at boot or when motion controls start, e.g. *The Legend of Zelda: Majora's Mask 3D* or *Face Raiders*.
+- Gyro games hang on a black screen at boot or when motion controls start, e.g. *The Legend of Zelda: Majora's Mask 3D*.
 
 If calibration completes normally on your console, you don't need this fork.
 
