@@ -1,66 +1,72 @@
-# Rehid
+# rehidmod: rehid with a fake gyroscope
 
-HID module rewrite with the aim of easier button remapping and more.
+> **This is a fork of [rehid](https://github.com/hax0kartik/rehid) by [hax0kartik](https://github.com/hax0kartik).**
+> All of rehid, its HID module rewrite, the remapping system and rehidhelper, is hax0kartik's work.
+> This fork changes **one file** (`source/Gyroscope.cpp`) for consoles with a broken gyroscope.
+> Please don't report issues with this fork to the original rehid project.
 
-## How To Use
+## Who this is for
 
-You need to have the latest luma for this to work correctly...
+3DS consoles whose **gyroscope chip is dead**. Typical signs:
 
-* Download `rehidhelper.cia` from the latest release
-* Launch the app from home menu
-* Click `A` on the `Download Rehid` option. Your 3DS will automatically reboot after this step.
-* Go to https://mikahjc.github.io/3dsRemapBuilder/config and generate your remappings.
-* Run rehidhelper again and select the Scan QR code option
-* Scan your QR.
+- Holding **Y+B** on the HOME Menu opens Motion Sensor Calibration, and tapping **Calibrate** freezes the console.
+- Gyro games hang on a black screen at boot or when motion controls start, e.g. *The Legend of Zelda: Majora's Mask 3D* or *Face Raiders*.
 
-## How To Remap Buttons
+If calibration completes normally on your console, you don't need this fork.
 
-You first need to create a `rehid.json` file with the remappings you want. For eg:-
-```Json
-{
-    "keys":[
-        {"get":"R", "press":"ZR"},
-        {"get":"L", "press":"ZL"}
-    ]
-}
-```
-With the above, everytime you press `ZR` key, `R` key would be triggered,
+## What it changes
 
-and everytime you press `ZL` key, `L` key would be triggered.
+The HID system module only writes gyro samples, and wakes up the games waiting for them, when the gyro chip raises its "data ready" interrupt. A dead chip never raises it, so anything that waits for gyro data waits forever.
 
-It is also possible to do custom key combos, i.e.,
-```Json
-{
-    "keys":[
-        {"get":"R", "press":"X+Y"},
-        {"get":"L+R", "press":"SELECT"}
-    ]
-}
-```
-Now everytime you press `X+Y`, `R` key would be triggered and on pressing `SELECT` button, both `L` and `R` would be triggered.
+In this fork:
 
-Possible Keys are:-
-`A`, `B`, `X`, `Y`, `SELECT`, `START`, `ZL`, `ZR`, `L`, `R`, `LEFT`, `RIGHT`, `UP`, `DOWN`, `CRIGHT`(CPAD), `CLEFT`(CPAD), `CUP`(CPAD), `CDOWN`(CPAD)
+- The gyro chip is **never accessed** over I2C.
+- A **100 Hz timer** replaces the chip's interrupt.
+- Every sample is the console's own **calibrated zero point**, so games see a working gyro that is perfectly still.
 
-Copy your `rehid.json` file to the `rehid` folder.
+As a result:
 
-### Per Title Button Remapping
+- Gyro games boot and play normally.
+- Motion aiming that relies on the gyro (turning left/right) does nothing. Tilt that games read from the **accelerometer** (a separate sensor) still works.
+- Everything else is unchanged rehid, including button remapping.
 
-It is possible to have different button remapings for different titles:-
+**Don't use this on a console with a working gyroscope.** You would lose gyro controls for nothing.
 
-Inside the `rehid` folder, create a folder with the titleid as the folder name.
+## Install
 
-You can use [this](https://hax0kartik.github.io/3dsdb/) to find the titleid for your game.
+Requires [Luma3DS](https://github.com/LumaTeam/Luma3DS) (tested on v13.5).
 
-Copy the `rehid.json` file inside this folder.
+1. Download `0004013000001D02.cxi` from [Releases](../../releases).
+2. If `/luma/sysmodules/0004013000001D02.cxi` already exists on your SD card, rename it to `0004013000001D02.cxi.bak`.
+3. Copy the downloaded file to `/luma/sysmodules/`.
+4. Hold **Select** while powering on to open the Luma configuration, and enable **Enable loading external FIRMs and modules**. Press **Start** to save.
+5. Power the console **off and on**. A sleep or soft reset is not enough.
 
-## Compilation
-Get devkitpro, ctrulib and makerom and then `make -j` to compile.
+You **don't** need to install stock rehid first. This file is the complete module.
+
+If you use rehidhelper for button remapping, **never press "Download Rehid"**: it replaces this file with stock rehid, and the freeze comes back.
+
+## Uninstall
+
+Either:
+
+- turn off **Enable loading external FIRMs and modules** in the Luma configuration, or
+- delete `/luma/sysmodules/0004013000001D02.cxi` (or restore your `.bak`).
+
+## Button remapping
+
+Works exactly as in rehid. See the [original rehid README](https://github.com/hax0kartik/rehid#readme) for how to write `rehid.json` and per-title remaps.
+
+## Building
+
+GitHub Actions builds this fork on every push to `master`; the `.cxi` is under the run's **Artifacts**.
+
+To build locally, install devkitPro (3DS development) and makerom, then run `make` from the devkitPro MSYS2 shell.
 
 ## Credits
 
-@luigoalma Help, testing and listening to my rants.
+- **[hax0kartik](https://github.com/hax0kartik)**: rehid, which is everything in this repository apart from the gyroscope change.
+- The rehid credits: luigoalma (help and testing), Druivensap (testing), and the Luma3DS developers and contributors.
+- **[gantonis](https://github.com/gantonis)**: the fake-gyroscope change in `source/Gyroscope.cpp`.
 
-Druivensap on my discord server for helping me test out.
-
-Luma3ds devs and contributors
+Use at your own risk.
